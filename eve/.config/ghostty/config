@@ -63,7 +63,8 @@ window-save-state = always
 macos-titlebar-style = tabs
 # Warn before pasting multi-line or unsafe text
 clipboard-paste-protection = true
-unfocused-split-opacity = 0.8
+# Unfocused splits are not dimmed
+unfocused-split-opacity = 1
 # Shift+Enter inserts a newline (multi-line input in Claude Code and similar)
 keybind = shift+enter=text:\n
 # 100 MB of scrollback per terminal (default is 10 MB)
