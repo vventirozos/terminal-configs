@@ -6,7 +6,7 @@
 #   ./install.sh -y <profile>     install without asking
 #
 # A profile is one of the directories next to this script (evolmonkey, nova,
-# nova-work, eva); each mirrors a home directory. Files that already exist and
+# nova-work, eva, eve); each mirrors a home directory. Files that already exist and
 # differ are first copied to a single backup directory,
 # ~/terminal-backup-<date>-<time>/, keeping the same layout.
 

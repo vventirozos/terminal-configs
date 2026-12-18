@@ -10,6 +10,7 @@ Each directory mirrors the account's home directory, so a file at
 | `nova`       | vasilis@nova       |
 | `nova-work`  | work@nova          |
 | `eva`        | vasilis@eva        |
+| `eve`        | vasilis@eve        |
 
 ## What is in here
 
@@ -21,15 +22,16 @@ Each directory mirrors the account's home directory, so a file at
 | `.vimrc`                                 | vim                                        |
 | `.joerc`                                 | joe: no backups, no word wrap, highlighting, indent step 4, tab 4 |
 | `.joe/ftyperc`                           | joe file types (stock table minus its word-wrap lines) |
-| `.config/ghostty/config`                 | Ghostty (evolmonkey, eva)                  |
+| `.config/ghostty/config`                 | Ghostty (evolmonkey, eva, eve)                |
 | `.config/eza/theme.yml`                  | eza colours                                |
 | `.config/mc/ini`                         | Midnight Commander settings                |
 | `.local/share/mc/skins/tokyonight.ini`   | Midnight Commander Tokyo Night skin        |
 | `.config/btop/btop.conf`                 | btop (evolmonkey, nova)                    |
 | `.hammerspoon/init.lua`                  | F12 terminal toggle (evolmonkey)           |
 | `Data/AI/bin/eva.tmux`                   | tmux dashboard launcher: llama-top, host-top, ghost log, ghost (eva) |
-| `Data/AI/bin/host-top`                   | full-screen monitor for several machines at once (eva) |
-| `Data/AI/bin/llama-top`                  | full-screen monitor for the llama-server log and slots (eva) |
+| `Data/AI/bin/eve.tmux`                   | the same dashboard launcher for eve (eve) |
+| `Data/AI/bin/host-top`                   | full-screen monitor for several machines at once (eva, eve) |
+| `Data/AI/bin/llama-top`                  | full-screen monitor for the llama-server log and slots (eva, eve) |
 
 ## Installing
 
@@ -39,7 +41,7 @@ Each directory mirrors the account's home directory, so a file at
 ```
 
 Run it on the target machine, as the target user, with the profile that
-matches (`evolmonkey`, `nova`, `nova-work` or `eva`). Files that already exist
+matches (`evolmonkey`, `nova`, `nova-work`, `eva` or `eve`). Files that already exist
 and differ are copied to one directory, `~/terminal-backup-<date>-<time>/`,
 before being replaced. Identical files are left alone, so the script is safe
 to run again.
