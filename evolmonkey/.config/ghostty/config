@@ -30,9 +30,9 @@ background = 000000
 # Cursor in the EvolMonkey red
 cursor-color = #ff0000
 split-divider-color = #292e42
-# Slightly see-through, with the desktop blurred behind (delete both lines for solid black)
-background-opacity = 0.95
-background-blur = 20
+# Fully opaque: no see-through, no blur
+background-opacity = 1
+background-blur = false
 maximize = true
 
 # ---- Run in background: closing the last window keeps Ghostty alive for F12 ----
