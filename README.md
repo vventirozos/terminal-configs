@@ -27,9 +27,11 @@ Each directory mirrors the account's home directory, so a file at
 | `.local/share/mc/skins/tokyonight.ini`   | Midnight Commander Tokyo Night skin        |
 | `.config/btop/btop.conf`                 | btop (evolmonkey, nova)                    |
 | `.hammerspoon/init.lua`                  | F12 terminal toggle (evolmonkey)           |
-| `Data/AI/bin/eve.tmux`                   | tmux dashboard launcher: llama-top, host-top, ghost log, ghost (eve) |
+| `Data/AI/bin/eve.tmux`                   | tmux dashboard launcher: splash-top, host-top, ghost log, ghost (eve) |
 | `Data/AI/bin/host-top`                   | full-screen monitor for several machines at once (eve) |
 | `Data/AI/bin/llama-top`                  | full-screen monitor for the llama-server log and slots (eve) |
+| `Data/AI/bin/splash-top`                 | full-screen monitor for the Splash server log and `/status` (eve) |
+| `Data/work/bin/evedash`                  | opens the eve dashboard over ssh, shrinking the Ghostty font so nothing wraps (evolmonkey) |
 
 ## Installing
 
@@ -55,7 +57,8 @@ to run again.
 brew install eza fzf fd bat ripgrep zoxide tmux midnight-commander btop pspg \
              joe zsh-autosuggestions zsh-syntax-highlighting
 brew install direnv                      # evolmonkey only
-brew install --cask font-jetbrains-mono  # where Ghostty runs
+brew install --cask font-jetbrains-mono  # Ghostty on eve
+brew install --cask font-hack-nerd-font  # Ghostty on evolmonkey
 ```
 
 tmux plugins (vasilis accounts) are managed by tpm: clone

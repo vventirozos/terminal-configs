@@ -20,16 +20,25 @@ keybind = cmd+shift+left=move_tab:-1
 keybind = cmd+shift+right=move_tab:1
 
 # ---- Look ----
-font-family = "JetBrains Mono"
-font-size = 17
+font-family = "Hack Nerd Font Mono"
+font-size = 18
+# Tab titles in the same font as the terminal
+window-title-font-family = "Hack Nerd Font Mono"
 # A little more air between lines
-adjust-cell-height = 8%
+adjust-cell-height = 4%
 # Tokyo Night colours, on a pure black background
 theme = "TokyoNight Night"
 background = 000000
 # Cursor in the EvolMonkey red
 cursor-color = #ff0000
 split-divider-color = #292e42
+# Never let text fade into the background (dark theme colours on pure black)
+minimum-contrast = 1.1
+# Cleaner edges on coloured text, same stroke weight
+alpha-blending = linear-corrected
+# Dock and Cmd+Tab icon. Others: official, blueprint, chalkboard, microchip,
+# glass, holographic, paper, retro
+macos-icon = xray
 # Fully opaque: no see-through, no blur
 background-opacity = 1
 background-blur = false
@@ -41,6 +50,8 @@ quit-after-last-window-closed = false
 # ---- Quality of life ----
 # Selecting text copies it to the clipboard
 copy-on-select = clipboard
+# The highlight goes away once the selection has been copied
+selection-clear-on-copy = true
 # Middle click pastes (macOS has no selection buffer, so paste the clipboard)
 middle-click-action = clipboard-paste
 mouse-hide-while-typing = true
@@ -71,12 +82,14 @@ keybind = shift+enter=text:\n
 # 100 MB of scrollback per terminal (default is 10 MB)
 scrollback-limit = 100000000
 window-colorspace = display-p3
-font-thicken = true
+font-thicken = false
 
 # ---- Scrolling ----
 # Shift+PageUp / Shift+PageDown: scroll Ghostty's own scrollback one page.
 keybind = shift+page_up=scroll_page_up
 keybind = shift+page_down=scroll_page_down
+# Cmd+Shift+S: open the whole scrollback as a text file in the default editor
+keybind = cmd+shift+s=write_scrollback_file:open
 # Plain PageUp / PageDown are not bound here: they go to the program, so tmux
 # pages its history and less/vim/mc page as usual.
 
@@ -88,6 +101,8 @@ keybind = cmd+alt+right=goto_split:right
 keybind = cmd+alt+up=goto_split:up
 keybind = cmd+alt+down=goto_split:down
 keybind = cmd+shift+enter=toggle_split_zoom
+# A zoomed split stays zoomed when moving to another split
+split-preserve-zoom = navigation
 keybind = cmd+k=clear_screen
 
 # Hide from Dock and Cmd+Tab; F12 shows it
@@ -101,6 +116,13 @@ notify-on-command-finish = unfocused
 notify-on-command-finish-action = bell,notify
 notify-on-command-finish-after = 30s
 
+# ---- Quick terminal ----
+# Cmd+F12 from anywhere: a drop-down terminal that slides in from the top.
+# Plain F12 stays with Hammerspoon.
+keybind = global:cmd+f12=toggle_quick_terminal
+
 # ---- Background ----
-# Cmd+Shift+O: switch between the slightly see-through background and solid black
-keybind = cmd+shift+o=toggle_background_opacity
+# Cmd+Shift+O: switch between the slightly see-through background and solid black.
+# Off: the toggle does nothing while background-opacity is 1. To use it, set
+# background-opacity below 1 (e.g. 0.9) and uncomment the line below.
+#keybind = cmd+shift+o=toggle_background_opacity

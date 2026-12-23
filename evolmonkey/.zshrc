@@ -220,10 +220,12 @@ alias screen_fix='echo script /dev/null - screen as user'
 
 # Hosts are defined in ~/.ssh/config (so scp/rsync and tab completion work too)
 alias ssh_home='ssh evolmonkey.home'
-alias diso='ssh diso'
+alias disorder='ssh disorder'
+alias ghost='ssh ghost'
 alias nova='ssh nova'
 alias work='ssh work@nova'
-alias eva='ssh eva'
+alias eve='ssh eve'
+alias yoloclaude="claude --dangerously-skip-permissions"
 
 # --- Tools ---
 # fzf: Ctrl-R history, Ctrl-T file picker, Alt-C cd

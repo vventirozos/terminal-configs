@@ -194,3 +194,6 @@ if [[ -o interactive && -t 0 ]]; then
 fi
 
 clear
+
+# user-local binaries (gh)
+export PATH="$HOME/.local/bin:$PATH"

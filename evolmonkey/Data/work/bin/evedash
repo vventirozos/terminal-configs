@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# evedash: open the eve dashboard (eve.tmux on eve) with the font shrunk just
+# enough that nothing wraps, and put the font back when the dashboard closes.
+#
+#   evedash          fit the font, attach to the dashboard, restore on exit
+#   evedash --fit    only fit the font of this terminal (Cmd+0 restores it)
+#
+# The font belongs to the Ghostty window on THIS machine, so this has to run
+# here and not on eve: there is no escape sequence a remote program could send
+# to resize it. It talks to Ghostty over AppleScript and only touches the
+# terminal it was started in (matched by tty), even if another one has focus.
+set -uo pipefail
+
+HOST=eve
+REMOTE=/Users/vasilis/Data/AI/bin/eve.tmux
+# The ghost-agent log is written 120 columns wide and the dashboard is two
+# panes side by side: 2 x 122 + 1 divider. Override with EVEDASH_COLS=...
+NEED=${EVEDASH_COLS:-245}
+MIN_PT=9          # never go below this size, even if it still wraps
+
+TTY=$(tty 2>/dev/null) || TTY=
+FITTED=0
+
+ghostty_do() {    # run a Ghostty action on our own terminal
+    osascript -e "tell application \"Ghostty\" to perform action \"$1\" on (first terminal whose tty is \"$TTY\")" >/dev/null 2>&1
+}
+cols() { stty size <"$TTY" 2>/dev/null | awk '{print $2}'; }
+settle() {        # wait (up to 1 s) for the resize to reach the tty
+    local before=$1 i
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        sleep 0.1
+        [[ $(cols) != "$before" ]] && return 0
+    done
+    return 0
+}
+
+fit() {
+    [[ ${TERM_PROGRAM:-} == ghostty && -n $TTY && -z ${TMUX:-} ]] || return 0
+    command -v osascript >/dev/null || return 0
+
+    # Start from the configured size, so the result does not depend on any
+    # zooming done earlier in this window.
+    local have base size
+    have=$(cols)
+    ghostty_do reset_font_size || return 0      # not scriptable: leave as is
+    FITTED=1
+    settle "$have"
+    have=$(cols)
+    [[ -n $have ]] || return 0
+    (( have >= NEED )) && return 0
+
+    base=$(ghostty +show-config 2>/dev/null | awk -F' = ' '$1 == "font-size" {print $2}')
+    [[ -n $base ]] || base=13
+    # Columns scale inversely with the size; round down to half a point.
+    size=$(awk -v b="$base" -v h="$have" -v n="$NEED" -v m="$MIN_PT" \
+        'BEGIN { s = int(b * h / n * 2) / 2; if (s < m) s = m; print s }')
+    while :; do
+        ghostty_do "set_font_size:$size"
+        settle "$have"
+        have=$(cols)
+        (( have >= NEED )) && break
+        size=$(awk -v s="$size" 'BEGIN { print s - 0.5 }')
+        awk -v s="$size" -v m="$MIN_PT" 'BEGIN { exit !(s < m) }' && break
+    done
+    return 0
+}
+
+restore() { (( FITTED )) && ghostty_do reset_font_size; return 0; }
+
+if [[ ${1:-} == --fit ]]; then
+    fit
+    echo "columns: $(cols) (wanted $NEED)"
+    exit 0
+fi
+
+trap restore EXIT
+fit
+# -i: eve's ~/.zshrc is what puts tmux (Homebrew) on PATH.
+ssh -t "$HOST" "zsh -ilc 'exec $REMOTE'"

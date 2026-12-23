@@ -42,7 +42,7 @@ LINES_=$(tput lines 2>/dev/null || echo 50)
 # first moments vanishes instead of being respawned.  Every option names the
 # new session explicitly: without -t, running this from inside another tmux
 # session would apply them to that session's window instead.
-tmux new-session -d -s "$SESSION" -x "$COLS" -y "$LINES_" "$(pane "$BIN/llama-top")" \; \
+tmux new-session -d -s "$SESSION" -x "$COLS" -y "$LINES_" "$(pane "$BIN/splash-top")" \; \
      set-option -w -t "=$SESSION:" remain-on-exit on \; \
      set-hook -w -t "=$SESSION:" pane-died 'respawn-pane' \; \
      set-option -w -t "=$SESSION:" pane-border-status top \; \

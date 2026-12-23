@@ -57,7 +57,7 @@ Keys:  q / Esc quit   ·   c cycle color theme (C reverse)   ·   b cycle
 # defined below the END marker. --self-test compiles the extracted text in
 # isolation, which is what catches a stray reference before a host does.
 # ----------------------------------------------------------------------------
-AGENT_VERSION = "2"
+AGENT_VERSION = "3"
 
 import json
 import os
@@ -461,6 +461,170 @@ def find_mac_temps():
 
 # ---- probes -----------------------------------------------------------------
 
+class AppleIOReport(object):
+    """Neural Engine activity and GPU power on Apple Silicon, without root,
+    from the IOReport counters macmon reads (libIOReport over ctypes).
+
+    The Energy Model channels for the ANE and the CPU read 0 without root on
+    macOS 27 (M2 Pro, M4 Max and M5 Max all do), so the ANE is seen by its
+    DRAM traffic instead: the PMP group's "DCS BW" subgroup keeps, per ANE
+    link ("ANE L0 RD+WR", "ANE0 L1 RD+WR", ...), a histogram of how much of
+    the time the link sat in each 2 GB/s bandwidth bucket. It samples about
+    4,400 times a second while the ANE is powered and not at all while it is
+    off; an awake but idle ANE sits in the lowest bucket (under 2 GB/s).
+      ane      % of the interval with traffic above that bucket, on the
+               busiest link, against the sample rate (the highest seen)
+      ane_gbs  mean ANE DRAM traffic over the interval, all links summed
+      gpu_w    GPU power from the "GPU Energy" channel
+    Any of them is absent when this Mac has no such channel. Measured on an
+    M5 Max running Splash: ~95% and ~20 GB/s while it reads a prompt (part of
+    every FFN layer runs on the ANE), 0% while it writes."""
+
+    ANE_RATE = 4000.0                 # samples a second while powered (~4,400 seen on M4 and M5)
+
+    def __init__(self):
+        import ctypes
+        c = ctypes
+        self._c = c
+        V = c.c_void_p
+        cf = c.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+        io = c.CDLL("/usr/lib/libIOReport.dylib")
+
+        def sig(f, res, *args):
+            f.restype = res
+            f.argtypes = list(args)
+        sig(cf.CFStringCreateWithCString, V, V, c.c_char_p, c.c_uint32)
+        sig(cf.CFStringGetCString, c.c_bool, V, c.c_char_p, c.c_long, c.c_uint32)
+        sig(cf.CFDictionaryGetValue, V, V, V)
+        sig(cf.CFArrayGetCount, c.c_long, V)
+        sig(cf.CFArrayGetValueAtIndex, V, V, c.c_long)
+        sig(cf.CFDictionaryCreateMutableCopy, V, V, c.c_long, V)
+        sig(cf.CFDictionaryGetCount, c.c_long, V)
+        sig(cf.CFRelease, None, V)
+        sig(io.IOReportCopyChannelsInGroup, V, V, V, c.c_uint64, c.c_uint64, c.c_uint64)
+        sig(io.IOReportMergeChannels, None, V, V, V)
+        sig(io.IOReportCreateSubscription, V, V, V, c.POINTER(V), c.c_uint64, V)
+        sig(io.IOReportCreateSamples, V, V, V, V)
+        sig(io.IOReportCreateSamplesDelta, V, V, V, V)
+        for f in ("IOReportChannelGetChannelName", "IOReportChannelGetSubGroup"):
+            sig(getattr(io, f), V, V)
+        sig(io.IOReportChannelGetFormat, c.c_uint8, V)
+        sig(io.IOReportStateGetCount, c.c_int32, V)
+        sig(io.IOReportStateGetNameForIndex, V, V, c.c_int32)
+        sig(io.IOReportStateGetResidency, c.c_int64, V, c.c_int32)
+        sig(io.IOReportSimpleGetIntegerValue, c.c_int64, V, V)
+        self._cf, self._io = cf, io
+        self._k_channels = self._s("IOReportChannels")
+        self._k_dcs = self._s("DCS BW")
+        want = None
+        for group in ("PMP0", "PMP"):            # the group name differs between chips
+            ch = io.IOReportCopyChannelsInGroup(self._s(group), self._k_dcs, 0, 0, 0)
+            arr = cf.CFDictionaryGetValue(ch, self._k_channels) if ch else None
+            if arr and cf.CFArrayGetCount(arr):   # a dict with no channels in it is not a hit
+                want = ch
+                break
+        em = io.IOReportCopyChannelsInGroup(self._s("Energy Model"), None, 0, 0, 0)
+        if want is None:
+            want = em
+        elif em:
+            io.IOReportMergeChannels(want, em, None)
+        if not want:
+            raise OSError("no IOReport channels")
+        mutable = cf.CFDictionaryCreateMutableCopy(None, 0, want)
+        self._subbed = V()
+        self._sub = io.IOReportCreateSubscription(None, mutable, c.byref(self._subbed), 0, None)
+        if not self._sub:
+            raise OSError("IOReport subscription refused")
+        self._bounds = {}                         # channel name -> bucket midpoints (GB/s)
+        self._rate = self.ANE_RATE
+        self._prev = io.IOReportCreateSamples(self._sub, self._subbed, None)
+        self._t = time.time()
+        self.has_ane = False
+        self.has_gpu_w = False
+        first = self.read()                       # learn which channels this Mac has
+        self.has_ane = "ane" in first or bool(self._bounds)
+        self.has_gpu_w = "gpu_w" in first
+
+    def _s(self, text):
+        return self._cf.CFStringCreateWithCString(None, text.encode(), 0x08000100)
+
+    def _str(self, ref):
+        if not ref:
+            return ""
+        buf = self._c.create_string_buffer(256)
+        self._cf.CFStringGetCString(ref, buf, 256, 0x08000100)
+        return buf.value.decode("utf-8", "replace")
+
+    def _mids(self, ch, name, n):
+        mids = self._bounds.get(name)
+        if mids is None or len(mids) != n:
+            mids, lo = [], 0.0
+            for k in range(n):
+                hi = _num(re.sub(r"[^0-9.]", "", self._str(
+                    self._io.IOReportStateGetNameForIndex(ch, k))), None)
+                hi = hi if hi is not None else lo + 2.0
+                mids.append((lo + hi) / 2.0)
+                lo = hi
+            self._bounds[name] = mids
+        return mids
+
+    def read(self):
+        io, cf = self._io, self._cf
+        cur = io.IOReportCreateSamples(self._sub, self._subbed, None)
+        now = time.time()
+        dt = max(1e-3, now - self._t)
+        out = {}
+        delta = io.IOReportCreateSamplesDelta(self._prev, cur, None) if (self._prev and cur) else None
+        if self._prev:
+            cf.CFRelease(self._prev)
+        self._prev, self._t = cur, now
+        if not delta:
+            return out
+        try:
+            arr = cf.CFDictionaryGetValue(delta, self._k_channels)
+            busy, traffic, seen_ane, links = 0.0, 0.0, False, []
+            for i in range(cf.CFArrayGetCount(arr) if arr else 0):
+                ch = cf.CFArrayGetValueAtIndex(arr, i)
+                name = self._str(io.IOReportChannelGetChannelName(ch))
+                if name == "GPU Energy":
+                    out["gpu_w"] = io.IOReportSimpleGetIntegerValue(ch, None) * 1e-9 / dt
+                elif ("ANE" in name.upper() and "RD+WR" in name
+                      and io.IOReportChannelGetFormat(ch) == 2
+                      and self._str(io.IOReportChannelGetSubGroup(ch)) == "DCS BW"):
+                    n = io.IOReportStateGetCount(ch)
+                    if n <= 1:
+                        continue
+                    seen_ane = True
+                    mids = self._mids(ch, name, n)
+                    res = [max(0, io.IOReportStateGetResidency(ch, k)) for k in range(n)]
+                    links.append((sum(res), sum(res[1:]),
+                                  sum(r * m for r, m in zip(res[1:], mids[1:]))))
+            if seen_ane:
+                # the sample rate: the most samples any link took in one second
+                for tot, _, _ in links:
+                    self._rate = max(self._rate, tot / dt)
+                full = self._rate * dt
+                busy = max(b for _, b, _ in links) if links else 0
+                traffic = sum(w for _, _, w in links)
+                out["ane"] = min(100.0, 100.0 * busy / full)
+                out["ane_gbs"] = traffic / full
+        finally:
+            cf.CFRelease(delta)
+        return out
+
+
+def find_ioreport():
+    """The IOReport reader, or None where it cannot run (not Apple Silicon,
+    no libIOReport, a sandbox): host-top then shows what it showed before."""
+    if sys.platform != "darwin" or os.uname().machine != "arm64":
+        return None
+    try:
+        r = AppleIOReport()
+        return r if (r.has_ane or r.has_gpu_w) else None
+    except Exception:
+        return None
+
+
 class DarwinProbe(object):
     """macOS. CPU comes from mach directly (no subprocess); gpu/mem/swap ride
     in one /bin/sh call per tick so a sample costs one fork, not three."""
@@ -474,6 +638,7 @@ class DarwinProbe(object):
         self._memtotal = None
         self._mach = False
         self._temps = find_mac_temps()
+        self._ior = find_ioreport()
         try:
             import ctypes
             import ctypes.util
@@ -542,6 +707,8 @@ class DarwinProbe(object):
         if cores:
             info["gpu_cores"] = cores
         info["gpu_model"] = info.get("cpu_model", "") + " GPU"
+        if self._ior is not None and self._ior.has_ane:
+            info["ane"] = True
         return info
 
     def sample(self):
@@ -568,6 +735,11 @@ class DarwinProbe(object):
                 temps, self._temps = None, None    # one bad read, not every tick
             if temps:
                 s["temps"] = temps
+        if self._ior is not None:
+            try:
+                s.update(self._ior.read())
+            except Exception:
+                self._ior = None                   # one bad read, not every tick
         try:
             s["load"] = list(os.getloadavg())
         except Exception:
@@ -974,6 +1146,7 @@ class Host(object):
         self.local = False
         self.cpu_h = deque(maxlen=HIST)
         self.gpu_h = deque(maxlen=HIST)
+        self.ane_h = deque(maxlen=HIST)
         self.mem_h = deque(maxlen=HIST)
         self.proc = None
         self.stop = threading.Event()
@@ -1007,6 +1180,7 @@ class Host(object):
             self.detail = ""
             self.cpu_h.append(msg.get("cpu"))
             self.gpu_h.append(msg.get("gpu"))
+            self.ane_h.append(msg.get("ane"))
             mu, mt = msg.get("mem_used"), msg.get("mem_total")
             self.mem_h.append(100.0 * mu / mt if mu and mt else None)
 
@@ -1017,7 +1191,7 @@ class Host(object):
                 last=dict(self.last), last_ts=self.last_ts, state=self.state,
                 detail=self.detail, samples=self.samples, local=self.local,
                 cpu_h=list(self.cpu_h)[-gw:], gpu_h=list(self.gpu_h)[-gw:],
-                mem_h=list(self.mem_h)[-gw:])
+                ane_h=list(self.ane_h)[-gw:], mem_h=list(self.mem_h)[-gw:])
 
 
 def is_local(name):
@@ -1247,9 +1421,24 @@ def meter_width(iw):
     return max(8, min(32, iw - 44))
 
 
-def metric_rows(s):
-    """The three gauges as (label, percent, context text). Shared by every
-    layout so a panel and a cramped pane can never disagree on a number."""
+def has_ane(s):
+    """This host reports the Neural Engine (an Apple Silicon Mac whose agent
+    found the counters)."""
+    return bool(s["info"].get("ane"))
+
+
+def ane_text(last):
+    gbs = last.get("ane_gbs")
+    if last.get("ane") is None:
+        return ""
+    return ("%.0f GB/s from memory" % gbs) if (gbs and last["ane"] >= 1.0) else "idle"
+
+
+def metric_rows(s, ane_row=False):
+    """The gauges as (label, percent, context text): CPU, GPU, MEM, and ANE
+    after GPU when `ane_row` and the host has one — otherwise its figures
+    ride on the GPU line. Shared by every layout so a panel and a cramped
+    pane can never disagree on a number."""
     last, info = s["last"], s["info"]
     extra = cores_strip(last.get("cores") or [], 32)
     load = last.get("load")
@@ -1265,6 +1454,8 @@ def metric_rows(s):
         bits.append(info["gpu_model"])
     if last.get("gpu_freq"):
         bits.append("%.0f MHz" % last["gpu_freq"])
+    if last.get("gpu_w") is not None:
+        bits.append("%.0f W" % last["gpu_w"])
     if last.get("gpu_mem"):
         bits.append("%s in use" % human_bytes(last["gpu_mem"]))
     if "gpu" in temps:
@@ -1273,7 +1464,14 @@ def metric_rows(s):
         bits.append("%s %.0f°C" % (k, v))
     if not bits and s["state"] == "live":
         bits = ["no gpu counter on this host"]
+    ane = has_ane(s)
+    if ane and not ane_row:
+        a = last.get("ane")
+        bits.append("ANE %s" % ("—" if a is None else "%.0f%%" % a)
+                    + ("" if a is None else " " + ane_text(last)))
     rows.append(("GPU", last.get("gpu"), " · ".join(bits)))
+    if ane and ane_row:
+        rows.append(("ANE", last.get("ane"), ane_text(last)))
 
     mu, mt = last.get("mem_used"), last.get("mem_total")
     bits = []
@@ -1395,24 +1593,30 @@ def draw_panel(ui, y, W, h, s, interval):
                                              (chrome if live else scol),))], W - 1)
 
     mw = meter_width(iw)
-    for i, (label, pct, extra) in enumerate(metric_rows(s)):
+    ane_row = has_ane(s) and h >= 6       # a fourth gauge row only if the box still closes
+    rows = metric_rows(s, ane_row)
+    for i, (label, pct, extra) in enumerate(rows):
         gauge_row(ui, y + 1 + i, 2, iw, label, pct, mw, extra, role, alarm)
     if s["last"].get("err"):
-        ui.aw(y + 3, W - len(s["last"]["err"][:40]) - 3,
+        ui.aw(y + len(rows), W - len(s["last"]["err"][:40]) - 3,
               s["last"]["err"][:40], "red")
 
-    gh = h - 6                       # rows between the divider and the bottom
+    gh = h - 3 - len(rows)           # rows between the divider and the bottom
     if gh < 1:
         return
-    dy = y + 4
+    dy = y + 1 + len(rows)
     ui.aw(dy, 0, "├" + "─" * (W - 2) + "┤", role)
-    inner = W - 4                    # three columns and two separators
-    cw = inner // 3
+    series = [("cpu", s["cpu_h"]), ("gpu", s["gpu_h"])]
+    if ane_row:
+        series.append(("ane", s["ane_h"]))
+    series.append(("mem", s["mem_h"]))
+    ncol = len(series)
+    inner = W - 1 - ncol             # the columns and their separators
+    cw = inner // ncol
+    widths = [cw] * (ncol - 1) + [inner - (ncol - 1) * cw]
     grid = grid_rows(gh)
     x = 1
-    for k, ((name, vals), bw) in enumerate(zip(
-            (("cpu", s["cpu_h"]), ("gpu", s["gpu_h"]), ("mem", s["mem_h"])),
-            (cw, cw, inner - 2 * cw))):
+    for k, ((name, vals), bw) in enumerate(zip(series, widths)):
         if k:
             ui.aw(dy, x - 1, "┬", role)
             for r in range(gh):
@@ -1974,13 +2178,14 @@ def _draw_test():
     hosts[0].on_hello({"os": "macOS 27.0", "arch": "arm64", "ncpu": 14,
                        "cpu_model": "Apple M3 Max", "gpu_cores": 30,
                        "memtotal": 38654705664, "boot": time.time() - 90061,
-                       "gpu_model": "Apple M3 Max GPU"})
+                       "gpu_model": "Apple M3 Max GPU", "ane": True})
     for i in range(50):
         hosts[0].on_sample({"cpu": 20 + i, "cores": [30.0] * 14, "gpu": 88.0,
                             "mem_used": 27 * 1024 ** 3, "mem_total": 36 * 1024 ** 3,
                             "swap_used": 1024 ** 3, "swap_total": 4 * 1024 ** 3,
                             "load": [4.1, 3.8, 3.2], "gpu_mem": 22 * 1024 ** 3,
-                            "temps": {"cpu": 61.2, "gpu": 83.1}})
+                            "temps": {"cpu": 61.2, "gpu": 83.1},
+                            "ane": 37.0 if i % 5 else 0.0, "ane_gbs": 21.2, "gpu_w": 71.6})
     hosts[1].set("retry", "ssh: connect to host nova port 22: Host is down")
     hosts[2].on_hello({"os": "Ubuntu 22.04", "arch": "aarch64", "ncpu": 6,
                        "cpu_model": "ARMv8 Processor rev 1", "memtotal": 7990042624,
@@ -2011,13 +2216,31 @@ def _draw_test():
                     assert closed in "│╮╯┤", (h, w, row, repr(closed), line)
     if good:
         print("draw: 8 terminal sizes from 160x50 down to 40x5 — ok")
+    # ANE: its own gauge and graph in a roomy panel; on the GPU line when cramped;
+    # never on a host that has none (the Linux fixture)
+    for (h, w) in ((50, 160), (12, 160)):
+        ai = _FakeUI(h, w)
+        draw(ai, hosts, args, paused=False)
+        lines = ai.render().split("\n")
+        ane_rows = [l for l in lines if l.startswith("│ ANE ")]
+        gpu_ane = [l for l in lines if "GPU" in l and "ANE 37%" in l]
+        if h == 50 and not (ane_rows and not gpu_ane):
+            print("ane: no gauge row at %dx%d" % (h, w)); good = False
+        if h == 12 and not (gpu_ane and not ane_rows):
+            print("ane: not folded into the GPU line at %dx%d" % (h, w)); good = False
+        ghost = [l for l in lines if "integrated GPU" in l]
+        if any("ANE" in l for l in ghost):
+            print("ane: shown on a host without one"); good = False
+    if good:
+        print("ane: own row and graph when roomy, on the GPU line when cramped — ok")
     # the panel at a roomy size must actually carry the numbers
     ui = _FakeUI(50, 160)
     draw(ui, hosts, args, paused=False)
     txt = ui.render()
     for needed in ("CPU", "GPU", "MEM", "Apple M3 Max", "up 1d 1h",
                    "load 4.10", "peak", "swap", "56°C", "61°C", "83°C",
-                   "Host is down"):
+                   "Host is down", "ANE ", "37.0%", "21 GB/s from memory",
+                   "72 W", " ane 37% "):
         if needed not in txt:
             print("draw: missing %r from the rendered panel" % needed)
             good = False
