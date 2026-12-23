@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# eve dashboard: llama-top | host-top / ghost-agent log | ghost (2x2, tiled).
+# eve dashboard: splash-top | host-top / ghost-agent log | ghost (2x2, tiled).
 # Works from eve itself (runs locally) or from another machine (over ssh).
 set -euo pipefail
 SESSION=eve
@@ -49,8 +49,8 @@ tmux new-session -d -s "$SESSION" -x "$COLS" -y "$LINES_" "$(pane "$BIN/splash-t
      set-option -w -t "=$SESSION:" pane-border-format ' #{pane_index}: #{@name} '
 P0=$(tmux display -p -t "=$SESSION:" '#{pane_id}')
 # Panes are created in the order they should be numbered; "tiled" then lays
-# them out in that order, row by row:   1 llama-top | 2 host-top
-#                                       3 ghost-log | 4 ghost
+# them out in that order, row by row:   1 splash-top | 2 host-top
+#                                       3 ghost-log  | 4 ghost
 # The re-layout also resizes every pane once, which makes the full-screen
 # programs repaint cleanly.
 P3=$(tmux split-window -d -P -F '#{pane_id}' -t "$P0" -h "$(pane "$BIN/host-top")")
@@ -59,7 +59,7 @@ P2=$(tmux split-window -d -P -F '#{pane_id}' -t "$P1" -v "$(pane "$BIN/ghost")")
 
 # Labels live in a user option, so the programs can't overwrite them with
 # their own terminal titles.
-tmux set -p -t "$P0" @name llama-top \; set -p -t "$P1" @name ghost-log \; \
+tmux set -p -t "$P0" @name splash-top \; set -p -t "$P1" @name ghost-log \; \
      set -p -t "$P2" @name ghost     \; set -p -t "$P3" @name host-top
 tmux select-layout -t "$P0" tiled
 tmux select-pane -t "$P2"   # ghost — the interactive one
