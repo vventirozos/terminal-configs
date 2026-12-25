@@ -22,6 +22,8 @@
  indent step 4, tab width 4
 --wordwrap
 -highlight
+ Highlight the line the cursor is on
+-hiline
 -istep 4
 -tab 4
 

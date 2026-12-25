@@ -19,8 +19,9 @@ Each directory mirrors the account's home directory, so a file at
 | `.tmux.conf`                             | tmux                                       |
 | `.psqlrc`                                | psql (pspg pager, prompt, per-db history)  |
 | `.vimrc`                                 | vim                                        |
-| `.joerc`                                 | joe: no backups, no word wrap, highlighting, indent step 4, tab 4 |
+| `.joerc`                                 | joe: no backups, no word wrap, highlighting, current line marked, indent step 4, tab 4 |
 | `.joe/ftyperc`                           | joe file types (stock table minus its word-wrap lines) |
+| `.joe/colors/default.jcf`                | joe colours (stock scheme plus an underlined current line, which `-hiline` needs) |
 | `.config/ghostty/config`                 | Ghostty (evolmonkey, eve)                  |
 | `.config/eza/theme.yml`                  | eza colours                                |
 | `.config/mc/ini`                         | Midnight Commander settings                |
